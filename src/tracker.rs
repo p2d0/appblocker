@@ -4,11 +4,23 @@ use regex::Regex;
 use std::sync::mpsc;
 
 pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
-    let mut compiled_rules = Vec::new();
+    let mut compiled_rules: Vec<(Option<Regex>, Option<Regex>)> = Vec::new();
 
     for rule in cfg.rules {
-        let class_re = rule.class.as_deref().and_then(|s| Regex::new(s).ok());
-        let title_re = rule.title.as_deref().and_then(|s| Regex::new(s).ok());
+        let class_re = rule.class.as_deref().and_then(|s| {
+            Regex::new(s)
+                .map_err(|e| {
+                    eprintln!("Failed to compile class regex '{}': {}", s, e);
+                })
+                .ok()
+        });
+        let title_re = rule.title.as_deref().and_then(|s| {
+            Regex::new(s)
+                .map_err(|e| {
+                    eprintln!("Failed to compile title regex '{}': {}", s, e);
+                })
+                .ok()
+        });
         compiled_rules.push((class_re, title_re));
     }
 
@@ -55,6 +67,7 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
                     y: win.at.1 as i32,
                     width: win.size.0 as i32,
                     height: win.size.1 as i32,
+                    monitor: win.monitor.map(|m| m as i32).unwrap_or(0),
                     target_address: Some(win.address.to_string()),
                 });
             } else {

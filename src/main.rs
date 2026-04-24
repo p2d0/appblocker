@@ -1,10 +1,10 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread;
-use std::rc::Rc;
-use std::cell::RefCell;
 
 mod config;
 mod tracker;
@@ -16,6 +16,7 @@ pub struct OverlayState {
     pub y: i32,
     pub width: i32,
     pub height: i32,
+    pub monitor: i32,
     pub target_address: Option<String>,
 }
 
@@ -37,12 +38,12 @@ fn main() {
 
         window.init_layer_shell();
         window.set_layer(Layer::Overlay);
-        
+
         window.set_anchor(Edge::Left, true);
         window.set_anchor(Edge::Top, true);
         window.set_anchor(Edge::Right, false);
         window.set_anchor(Edge::Bottom, false);
-        
+
         window.set_exclusive_zone(-1);
         window.set_keyboard_mode(KeyboardMode::None);
 
@@ -73,12 +74,26 @@ fn main() {
                 while let Ok(state) = rx.try_recv() {
                     last = Some(state);
                 }
-                
+
                 if let Some(state) = last {
                     if state.visible {
-                        window.set_margin(Edge::Left, state.x);
-                        window.set_margin(Edge::Top, state.y);
-                        window.set_default_size(state.width, state.height);
+                        let display = gtk::gdk::Display::default().expect("Could not get display");
+                        let monitors = display.monitors();
+                        if let Some(monitor) = monitors.item(state.monitor as u32) {
+                            let monitor = monitor.downcast::<gtk::gdk::Monitor>().unwrap();
+                            window.set_monitor(&monitor);
+                        }
+
+                        window.set_anchor(Edge::Left, true);
+                        window.set_anchor(Edge::Top, true);
+                        window.set_anchor(Edge::Right, true);
+                        window.set_anchor(Edge::Bottom, true);
+
+                        window.set_margin(Edge::Left, 0);
+                        window.set_margin(Edge::Top, 0);
+                        window.set_margin(Edge::Right, 0);
+                        window.set_margin(Edge::Bottom, 0);
+
                         window.set_visible(true);
                     } else {
                         window.set_visible(false);
