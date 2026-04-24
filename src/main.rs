@@ -38,7 +38,6 @@ fn main() {
         window.init_layer_shell();
         window.set_layer(Layer::Overlay);
         
-        // Anchor to Top-Left to allow positioning via margins
         window.set_anchor(Edge::Left, true);
         window.set_anchor(Edge::Top, true);
         window.set_anchor(Edge::Right, false);
@@ -46,7 +45,6 @@ fn main() {
         
         window.set_exclusive_zone(-1);
         window.set_keyboard_mode(KeyboardMode::None);
-        window.set_opacity(0.0);
 
         let drawing_area = gtk::DrawingArea::new();
         drawing_area.set_draw_func(|_, cr, w, h| {
@@ -67,7 +65,7 @@ fn main() {
         });
 
         window.set_child(Some(&drawing_area));
-        window.present();
+        window.set_visible(false);
 
         if let Some(rx) = rx_rc.borrow_mut().take() {
             glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
@@ -78,14 +76,12 @@ fn main() {
                 
                 if let Some(state) = last {
                     if state.visible {
-                        // Position the overlay exactly over the window
                         window.set_margin(Edge::Left, state.x);
                         window.set_margin(Edge::Top, state.y);
                         window.set_default_size(state.width, state.height);
-                        window.set_opacity(1.0);
+                        window.set_visible(true);
                     } else {
-                        window.set_opacity(0.0);
-                        window.set_default_size(1, 1);
+                        window.set_visible(false);
                     }
                     drawing_area.queue_draw();
                 }

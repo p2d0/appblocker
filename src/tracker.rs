@@ -24,10 +24,6 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
                 if let Some(win) = active_win {
                     let win_class = win.class.clone();
                     let win_title = win.title.clone();
-                    println!(
-                        "Focused window: class='{}', title='{}'",
-                        win_class, win_title
-                    );
 
                     for (class_re, title_re) in &compiled_rules {
                         let class_match =
@@ -38,7 +34,6 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
                         if class_match && title_match && (class_re.is_some() || title_re.is_some())
                         {
                             if win_class != "appblocker-overlay" {
-                                println!("MATCHED! Displaying overlay");
                                 let _ = tx.send(OverlayState {
                                     visible: true,
                                     x: win.at.0 as i32,
@@ -61,15 +56,17 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
         }
     };
 
-    let check_1 = check_and_update.clone();
-    listener.add_active_window_changed_handler(move |_| {
-        check_1();
-    });
+    let c = check_and_update.clone();
+    listener.add_active_window_changed_handler(move |_| c());
 
-    let check_2 = check_and_update.clone();
-    listener.add_window_moved_handler(move |_| {
-        check_2();
-    });
+    let c = check_and_update.clone();
+    listener.add_window_moved_handler(move |_| c());
+
+    let c = check_and_update.clone();
+    listener.add_window_opened_handler(move |_| c());
+
+    let c = check_and_update.clone();
+    listener.add_window_closed_handler(move |_| c());
 
     check_and_update();
 
