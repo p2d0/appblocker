@@ -1,5 +1,9 @@
 use crate::{config::Config, OverlayState};
-use hyprland::{data::Client, event_listener::EventListener, shared::HyprDataActiveOptional};
+use hyprland::{
+    data::{Client, Clients},
+    event_listener::EventListener,
+    shared::{HyprData, HyprDataActiveOptional},
+};
 use regex::Regex;
 use std::sync::mpsc;
 
@@ -19,9 +23,16 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
         let compiled_rules = compiled_rules.clone();
 
         move || {
-            let mut matched = false;
-            if let Ok(active_win) = <Client as HyprDataActiveOptional>::get_active() {
-                if let Some(win) = active_win {
+            let mut matched_win = None;
+
+            if let Ok(clients) = Clients::get() {
+                let active_win = <Client as HyprDataActiveOptional>::get_active()
+                    .ok()
+                    .flatten();
+                let active_addr = active_win.as_ref().map(|c| c.address.to_string());
+
+                let mut candidates = Vec::new();
+                for win in clients {
                     let win_class = win.class.clone();
                     let win_title = win.title.clone();
 
@@ -34,23 +45,39 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
                         if class_match && title_match && (class_re.is_some() || title_re.is_some())
                         {
                             if win_class != "appblocker-overlay" {
-                                let _ = tx.send(OverlayState {
-                                    visible: true,
-                                    x: win.at.0 as i32,
-                                    y: win.at.1 as i32,
-                                    width: win.size.0 as i32,
-                                    height: win.size.1 as i32,
-                                    target_address: Some(win.address.to_string()),
-                                });
-                                matched = true;
+                                candidates.push(win);
                                 break;
                             }
                         }
                     }
                 }
+
+                // Prioritize the active window if it's a candidate
+                if let Some(addr) = active_addr {
+                    if let Some(idx) = candidates
+                        .iter()
+                        .position(|c| c.address.to_string() == addr)
+                    {
+                        matched_win = Some(candidates.remove(idx));
+                    }
+                }
+
+                // Otherwise just pick the first candidate
+                if matched_win.is_none() && !candidates.is_empty() {
+                    matched_win = Some(candidates.remove(0));
+                }
             }
 
-            if !matched {
+            if let Some(win) = matched_win {
+                let _ = tx.send(OverlayState {
+                    visible: true,
+                    x: win.at.0 as i32,
+                    y: win.at.1 as i32,
+                    width: win.size.0 as i32,
+                    height: win.size.1 as i32,
+                    target_address: Some(win.address.to_string()),
+                });
+            } else {
                 let _ = tx.send(OverlayState::default());
             }
         }
@@ -63,10 +90,22 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
     listener.add_window_moved_handler(move |_| c());
 
     let c = check_and_update.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        c();
+    });
+
+    let c = check_and_update.clone();
     listener.add_window_opened_handler(move |_| c());
 
     let c = check_and_update.clone();
     listener.add_window_closed_handler(move |_| c());
+
+    let c = check_and_update.clone();
+    listener.add_workspace_changed_handler(move |_| c());
+
+    let c = check_and_update.clone();
+    listener.add_fullscreen_state_changed_handler(move |_| c());
 
     check_and_update();
 
