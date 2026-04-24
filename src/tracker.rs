@@ -1,9 +1,5 @@
 use crate::{config::Config, OverlayState};
-use hyprland::{
-    data::{Client, Clients},
-    event_listener::EventListener,
-    shared::{HyprData, HyprDataActiveOptional},
-};
+use hyprland::{data::Client, event_listener::EventListener, shared::HyprDataActiveOptional};
 use regex::Regex;
 use std::sync::mpsc;
 
@@ -25,17 +21,12 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
         move || {
             let mut matched_win = None;
 
-            if let Ok(clients) = Clients::get() {
-                let active_win = <Client as HyprDataActiveOptional>::get_active()
-                    .ok()
-                    .flatten();
-                let active_addr = active_win.as_ref().map(|c| c.address.to_string());
+            if let Ok(active_win) = <Client as HyprDataActiveOptional>::get_active() {
+                if let Some(active) = active_win {
+                    let win_class = active.class.clone();
+                    let win_title = active.title.clone();
 
-                let mut candidates = Vec::new();
-                for win in clients {
-                    let win_class = win.class.clone();
-                    let win_title = win.title.clone();
-
+                    let mut is_blocked = false;
                     for (class_re, title_re) in &compiled_rules {
                         let class_match =
                             class_re.as_ref().map_or(true, |re| re.is_match(&win_class));
@@ -45,26 +36,15 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
                         if class_match && title_match && (class_re.is_some() || title_re.is_some())
                         {
                             if win_class != "appblocker-overlay" {
-                                candidates.push(win);
+                                is_blocked = true;
                                 break;
                             }
                         }
                     }
-                }
 
-                // Prioritize the active window if it's a candidate
-                if let Some(addr) = active_addr {
-                    if let Some(idx) = candidates
-                        .iter()
-                        .position(|c| c.address.to_string() == addr)
-                    {
-                        matched_win = Some(candidates.remove(idx));
+                    if is_blocked {
+                        matched_win = Some(active);
                     }
-                }
-
-                // Otherwise just pick the first candidate
-                if matched_win.is_none() && !candidates.is_empty() {
-                    matched_win = Some(candidates.remove(0));
                 }
             }
 
