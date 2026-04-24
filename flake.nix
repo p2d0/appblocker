@@ -8,7 +8,7 @@
     ];
   };
 
-  description = "standing_bot";
+  description = "appblocker";
 
   inputs = {
     nixpkgs.url = "nixpkgs/nixos-unstable";
@@ -25,20 +25,42 @@
   };
 
   outputs = { self, nixpkgs, fenix, naersk, devshell, flake-utils }:
-    flake-utils.lib.eachSystem ["armv7l-linux" "armv7a-linux" "x86_64-linux"] (system:
+    let
+      supportedSystems = [ "x86_64-linux" "aarch64-linux" "armv7l-linux" ];
+
+      overlay = final: prev: {
+        appblocker = final.callPackage ({ lib, stdenv, rustPlatform, pkg-config, gtk4, gtk4-layer-shell, wrapGApps4Hook }:
+          let
+            toolchain = fenix.packages.${stdenv.hostPlatform.system}.minimal.toolchain;
+            naersk-lib = naersk.lib.${stdenv.hostPlatform.system}.override {
+              cargo = toolchain;
+              rustc = toolchain;
+            };
+          in naersk-lib.buildPackage {
+            src = ./.;
+            nativeBuildInputs = [ pkg-config wrapGApps4Hook ];
+            buildInputs = [ gtk4 gtk4-layer-shell ];
+
+            meta = with lib; {
+              description = "Hyprland window blocker with GTK4 overlay";
+              homepage = "https://github.com/patriot720/appblocker";
+              license = licenses.gpl2Only;
+              platforms = platforms.linux;
+            };
+          }) {};
+      };
+    in
+    {
+      inherit overlay;
+      overlays.default = overlay;
+    } // (flake-utils.lib.eachSystem supportedSystems (system:
       let
-        inherit (nixpkgs) lib;
         pkgs = import nixpkgs {
           inherit system;
-          config.allowUnfree = true;
-          config.allowBroken = true;
-          overlays = [
-            devshell.overlays.default
-            # self.overlay
-          ];
+          overlays = [ self.overlays.default devshell.overlays.default ];
         };
-        toUpCase = (s: pkgs.lib.toUpper (builtins.replaceStrings ["-"] ["_"] s));
-        buildFor = ({target, cross}:
+
+        buildFor = ({ target, cross }:
           let
             toolchain = with fenix.packages.${system}; combine [
               minimal.cargo
@@ -47,79 +69,32 @@
             ];
             packages = nixpkgs.legacyPackages.${system};
           in
-            (naersk.lib.${system}.override {
-              cargo = toolchain;
-              rustc = toolchain;
-              pkgs = packages.pkgsCross.${cross};
-            }).buildPackage {
-              src = ./.;
-              # RUSTFLAGS = [
-              #   # "-L ${(pkgs.openssl).out}/lib"
-              #   "-L ${packages.pkgsCross.${cross}.glibc.static}"
-              #   # "-L ${(packages.pkgsCross.${cross}.openssl.override { static = true;}).out}/lib"
-              #   # "-L ${(packages.pkgsCross.${cross}.openssl).out}/lib"
-              # ];
-              RUSTFLAGS = [
-                "-C"
-                "target-feature=+crt-static"
-                "-L ${packages.pkgsCross.${cross}.glibc.static}/lib"
-              ];
-
-              # CFLAGS = " -flto=false";
-
-              # PKG_CONFIG_PATH = "${(packages.pkgsCross.${cross}.openssl.override { static = true;}).dev}/lib/pkgconfig";
-
-              # OPENSSL_DIR = "${(packages.pkgsCross.${cross}.openssl).dev}";
-
-
-              # OPENSSL_INCLUDE_DIR = "${pkgs.openssl.dev}/include";
-
-              "${toUpCase target}_OPENSSL_STATIC" =  1;
-
-              "${toUpCase target}_OPENSSL_INCLUDE_DIR" = "${(packages.pkgsCross.${cross}.openssl.override { static = true;}).dev}/include";
-              "${toUpCase target}_OPENSSL_LIB_DIR" = "${(packages.pkgsCross.${cross}.openssl.override { static = true;}).out}/lib";
-
-              # "${toUpCase target}_OPENSSL_LIB_DIR" = "${(packages.pkgsCross.${cross}.openssl.override { static = true;}).out}/lib";
-
-              "${toUpCase target}_GLIBC_LIB_DIR" = "${packages.pkgsCross.${cross}.glibc.static}/lib";
-              "${toUpCase target}_LD_LIBRARY_PATH" = "${packages.pkgsCross.${cross}.glibc.static}/lib";
-
-              X86_64_UNKNOWN_LINUX_GNU_OPENSSL_STATIC =  1;
-              X86_64_UNKNOWN_LINUX_GNU_OPENSSL_INCLUDE_DIR = "${(pkgs.openssl.override { static = true;}).dev}/include";
-              X86_64_UNKNOWN_LINUX_GNU_OPENSSL_LIB_DIR = "${(pkgs.openssl.override { static = true;}).out}/lib";
-
-              # buildInputs = [
-              #   packages.pkgsCross.${cross}.glibc.static
-              #   # packages.pkgsCross.${cross}.sqlite.dev
-              #   # (packages.pkgsCross.${cross}.openssl.override { static = true;}).dev
-              # ];
-
-              # nativeBuildInputs = [
-              #   pkgs.glibc
-              # ];
-
-              autoCrateSpecificOverrides = true;
-              CARGO_BUILD_TARGET = target;
-              TARGET_CC =
-                let
-                  inherit (packages.pkgsCross.${cross}.stdenv) cc;
-                in
-                  "${cc}/bin/${cc.targetPrefix}cc";
-              "CARGO_TARGET_${toUpCase target}_LINKER" =
-                let
-                  inherit (packages.pkgsCross.${cross}.stdenv) cc;
-                in
-                  "${cc}/bin/${cc.targetPrefix}cc";
-            });
+          (naersk.lib.${system}.override {
+            cargo = toolchain;
+            rustc = toolchain;
+            pkgs = packages.pkgsCross.${cross};
+          }).buildPackage {
+            src = ./.;
+            RUSTFLAGS = [
+              "-C"
+              "target-feature=+crt-static"
+              "-L ${packages.pkgsCross.${cross}.glibc.static}/lib"
+            ];
+            autoCrateSpecificOverrides = true;
+            CARGO_BUILD_TARGET = target;
+            TARGET_CC = "${packages.pkgsCross.${cross}.stdenv.cc}/bin/${packages.pkgsCross.${cross}.stdenv.cc.targetPrefix}cc";
+          });
       in
-        {
-          packages = {
-            armv7 = buildFor {target = "armv7-unknown-linux-musleabihf"; cross= "armv7l-hf-multiplatform";};
-            armv7-gnu = buildFor {target = "armv7-unknown-linux-gnueabihf"; cross= "armv7l-hf-multiplatform";};
-            aarch64 = buildFor {target = "aarch64-unknown-linux-musl"; cross = "aarch64-multiplatform-musl";};
-          };
+      {
+        packages = {
+          default = pkgs.appblocker;
+          appblocker = pkgs.appblocker;
+          armv7 = buildFor { target = "armv7-unknown-linux-musleabihf"; cross = "armv7l-hf-multiplatform"; };
+          armv7-gnu = buildFor { target = "armv7-unknown-linux-gnueabihf"; cross = "armv7l-hf-multiplatform"; };
+          aarch64 = buildFor { target = "aarch64-unknown-linux-musl"; cross = "aarch64-multiplatform-musl"; };
+        };
 
-          devShell = import ./devshell.nix { inherit pkgs; };
-        }
-    );
+        devShell = import ./devshell.nix { inherit pkgs; };
+      }
+    ));
 }
