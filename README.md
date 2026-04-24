@@ -59,4 +59,4 @@ end_time = "19:00"
 
 ## License
 
-MIT
+GPL-3.0
