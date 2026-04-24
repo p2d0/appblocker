@@ -86,13 +86,12 @@ fn main() {
 
                         window.set_anchor(Edge::Left, true);
                         window.set_anchor(Edge::Top, true);
-                        window.set_anchor(Edge::Right, true);
-                        window.set_anchor(Edge::Bottom, true);
+                        window.set_anchor(Edge::Right, false);
+                        window.set_anchor(Edge::Bottom, false);
 
-                        window.set_margin(Edge::Left, 0);
-                        window.set_margin(Edge::Top, 0);
-                        window.set_margin(Edge::Right, 0);
-                        window.set_margin(Edge::Bottom, 0);
+                        window.set_margin(Edge::Left, state.x);
+                        window.set_margin(Edge::Top, state.y);
+                        window.set_default_size(state.width, state.height);
 
                         window.set_visible(true);
                     } else {

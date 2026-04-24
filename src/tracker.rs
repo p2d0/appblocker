@@ -1,10 +1,15 @@
 use crate::{config::Config, OverlayState};
-use hyprland::{data::Client, event_listener::EventListener, shared::HyprDataActiveOptional};
+use hyprland::{
+    data::{Client, Monitors},
+    event_listener::EventListener,
+    shared::{HyprData, HyprDataActiveOptional},
+};
 use regex::Regex;
 use std::sync::mpsc;
 
 pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
-    let mut compiled_rules: Vec<(Option<Regex>, Option<Regex>)> = Vec::new();
+    let mut compiled_rules: Vec<(Option<Regex>, Option<Regex>, Option<String>, Option<String>)> =
+        Vec::new();
 
     for rule in cfg.rules {
         let class_re = rule.class.as_deref().and_then(|s| {
@@ -21,7 +26,7 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
                 })
                 .ok()
         });
-        compiled_rules.push((class_re, title_re));
+        compiled_rules.push((class_re, title_re, rule.start_time, rule.end_time));
     }
 
     let mut listener = EventListener::new();
@@ -39,7 +44,9 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
                     let win_title = active.title.clone();
 
                     let mut is_blocked = false;
-                    for (class_re, title_re) in &compiled_rules {
+                    let now = chrono::Local::now().time();
+
+                    for (class_re, title_re, start_time, end_time) in &compiled_rules {
                         let class_match =
                             class_re.as_ref().map_or(true, |re| re.is_match(&win_class));
                         let title_match =
@@ -47,7 +54,26 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
 
                         if class_match && title_match && (class_re.is_some() || title_re.is_some())
                         {
-                            if win_class != "appblocker-overlay" {
+                            let in_allowed_range = if let (Some(start), Some(end)) =
+                                (start_time.as_ref(), end_time.as_ref())
+                            {
+                                if let (Ok(s), Ok(e)) = (
+                                    chrono::NaiveTime::parse_from_str(start, "%H:%M"),
+                                    chrono::NaiveTime::parse_from_str(end, "%H:%M"),
+                                ) {
+                                    if s <= e {
+                                        now >= s && now <= e
+                                    } else {
+                                        now >= s || now <= e
+                                    }
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            };
+
+                            if !in_allowed_range && win_class != "appblocker-overlay" {
                                 is_blocked = true;
                                 break;
                             }
@@ -61,10 +87,19 @@ pub fn run_tracker(cfg: Config, tx: mpsc::Sender<OverlayState>) {
             }
 
             if let Some(win) = matched_win {
+                let (m_x, m_y) = Monitors::get()
+                    .ok()
+                    .and_then(|ms| {
+                        ms.iter()
+                            .find(|m| m.id == win.monitor.unwrap_or(0))
+                            .map(|m| (m.x, m.y))
+                    })
+                    .unwrap_or((0, 0));
+
                 let _ = tx.send(OverlayState {
                     visible: true,
-                    x: win.at.0 as i32,
-                    y: win.at.1 as i32,
+                    x: (win.at.0 as i32 - m_x as i32),
+                    y: (win.at.1 as i32 - m_y as i32),
                     width: win.size.0 as i32,
                     height: win.size.1 as i32,
                     monitor: win.monitor.map(|m| m as i32).unwrap_or(0),

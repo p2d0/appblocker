@@ -5,6 +5,8 @@ use std::fs;
 pub struct Rule {
     pub class: Option<String>,
     pub title: Option<String>,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
