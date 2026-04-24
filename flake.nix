@@ -29,17 +29,28 @@
       supportedSystems = [ "x86_64-linux" "aarch64-linux" "armv7l-linux" ];
 
       overlay = final: prev: {
-        appblocker = final.callPackage ({ lib, stdenv, rustPlatform, pkg-config, gtk4, gtk4-layer-shell, wrapGAppsHook4 }:
+        appblocker = final.callPackage ({ lib, stdenv, rustPlatform, pkg-config, gtk4, gtk4-layer-shell, cairo, glib, pango, gdk-pixbuf, wrapGAppsHook4 }:
           let
             toolchain = fenix.packages.${stdenv.hostPlatform.system}.minimal.toolchain;
             naersk-lib = naersk.lib.${stdenv.hostPlatform.system}.override {
               cargo = toolchain;
               rustc = toolchain;
             };
+            runtimeDeps = [
+              gtk4
+              gtk4-layer-shell
+              cairo
+              glib
+              pango
+              gdk-pixbuf
+            ];
           in naersk-lib.buildPackage {
             src = ./.;
             nativeBuildInputs = [ pkg-config wrapGAppsHook4 ];
-            buildInputs = [ gtk4 gtk4-layer-shell ];
+            buildInputs = runtimeDeps;
+
+            # Robust fix: Force the linker to include ALL runtime dependencies in the RPATH
+            NIX_LDFLAGS = "-rpath ${lib.makeLibraryPath runtimeDeps}";
 
             meta = with lib; {
               description = "Hyprland window blocker with GTK4 overlay";

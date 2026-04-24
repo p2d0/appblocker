@@ -24,6 +24,33 @@ A lightweight window blocker for Hyprland that overlays restricted windows with 
 cargo build --release
 ```
 
+## Nix
+
+### Run directly
+```bash
+nix run github:patriot720/appblocker
+```
+
+### NixOS / Home Manager
+Add the flake to your inputs and enable the service:
+
+```nix
+{
+  inputs.appblocker.url = "github:patriot720/appblocker";
+
+  outputs = { nixpkgs, appblocker, ... }: {
+    nixosConfigurations.my-machine = nixpkgs.lib.nixosSystem {
+      modules = [
+        appblocker.nixosModules.default
+        {
+          services.appblocker.enable = true;
+        }
+      ];
+    };
+  };
+}
+```
+
 ## Configuration
 
 The configuration file is located at `~/.config/appblocker/config.toml`. It is automatically created with a template on the first run.
