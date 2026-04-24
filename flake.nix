@@ -29,7 +29,7 @@
       supportedSystems = [ "x86_64-linux" "aarch64-linux" "armv7l-linux" ];
 
       overlay = final: prev: {
-        appblocker = final.callPackage ({ lib, stdenv, rustPlatform, pkg-config, gtk4, gtk4-layer-shell, wrapGApps4Hook }:
+        appblocker = final.callPackage ({ lib, stdenv, rustPlatform, pkg-config, gtk4, gtk4-layer-shell, wrapGAppsHook4 }:
           let
             toolchain = fenix.packages.${stdenv.hostPlatform.system}.minimal.toolchain;
             naersk-lib = naersk.lib.${stdenv.hostPlatform.system}.override {
@@ -38,7 +38,7 @@
             };
           in naersk-lib.buildPackage {
             src = ./.;
-            nativeBuildInputs = [ pkg-config wrapGApps4Hook ];
+            nativeBuildInputs = [ pkg-config wrapGAppsHook4 ];
             buildInputs = [ gtk4 gtk4-layer-shell ];
 
             meta = with lib; {
@@ -49,10 +49,42 @@
             };
           }) {};
       };
+
+      nixosModule = { config, lib, pkgs, ... }:
+        let
+          cfg = config.services.appblocker;
+        in {
+          options.services.appblocker = {
+            enable = lib.mkEnableOption "AppBlocker window blocker service";
+            package = lib.mkOption {
+              type = lib.types.package;
+              default = pkgs.appblocker;
+              description = "The appblocker package to use.";
+            };
+          };
+
+          config = lib.mkIf cfg.enable {
+            nixpkgs.overlays = [ self.overlays.default ];
+
+            systemd.user.services.appblocker = {
+              description = "AppBlocker window blocker service";
+              wantedBy = [ "graphical-session.target" ];
+              partOf = [ "graphical-session.target" ];
+              after = [ "graphical-session.target" ];
+              serviceConfig = {
+                ExecStart = "${cfg.package}/bin/appblocker";
+                Restart = "always";
+                RestartSec = 3;
+              };
+            };
+          };
+        };
     in
     {
       inherit overlay;
       overlays.default = overlay;
+      nixosModules.default = nixosModule;
+      homeManagerModules.default = nixosModule;
     } // (flake-utils.lib.eachSystem supportedSystems (system:
       let
         pkgs = import nixpkgs {
